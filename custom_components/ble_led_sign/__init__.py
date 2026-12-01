@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
 from asyncio import Lock
 from functools import partial
@@ -17,10 +18,12 @@ from homeassistant.components.bluetooth import (
 from homeassistant.const import ATTR_DEVICE_ID, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 try:
@@ -38,7 +41,7 @@ except ImportError:
     from homeassistant.helpers.service import async_extract_referenced_entity_ids
 
 
-from PIL import Image, ImageColor
+from PIL import Image
 
 from .ble import async_send, async_stop_sessions
 from .const import (
@@ -64,10 +67,14 @@ from .drivers import (
 from .drivers.coolled.text import (
     image_file_to_png_bytes,
     image_to_draw_bytes,
-    resolve_text_color,
 )
 from .renderer import render_image
-from .services import ADMIN_SERVICE_NAMES, SERVICE_NAMES
+from .services import (
+    ADMIN_SERVICE_NAMES,
+    SERVICE_NAMES,
+    async_deliver_image,
+    text_send_args,
+)
 from .types import BleLedSignConfigEntry
 
 PLATFORMS: list[Platform] = [
@@ -83,6 +90,33 @@ PLATFORMS: list[Platform] = [
 ]
 
 _LOGGER = logging.getLogger(__name__)
+
+# Config entries only: there is no YAML configuration.
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Set up the pieces shared by every config entry."""
+    await _async_setup_llm_api(hass)
+    return True
+
+
+async def _async_setup_llm_api(hass: HomeAssistant) -> None:
+    """Offer the AI agent tools when this Home Assistant can.
+
+    `homeassistant.helpers.llm` imports the conversation integration, whose
+    requirements (hassil) older releases do not always have installed. Showing
+    text on the signs must not depend on that, so the import is attempted here
+    and skipped on failure.
+    """
+    try:
+        llm_api = await hass.async_add_import_executor_job(
+            importlib.import_module, f"{__name__}.llm_api"
+        )
+    except ImportError as err:
+        _LOGGER.info("AI agent tools are unavailable on this Home Assistant: %s", err)
+        return
+    llm_api.async_setup_llm_api(hass)
 
 
 def process_service_info(
@@ -430,54 +464,15 @@ async def _write_label_to_device(
     invert = service.data.get("invert", False)
 
     image, png_bytes = await _render_label(hass, entry_id, service)
-    runtime = hass.data[DOMAIN][entry_id]
-    device = runtime["data"].device
-    assert device is not None
-    if device.columns and device.rows:
-        await hass.async_add_executor_job(
-            lambda: image_to_draw_bytes(
-                image,
-                device.columns,
-                device.rows,
-                threshold=threshold,
-                invert=invert,
-                color_type=device.color_type,
-            )
-        )
-
-    if dry_run:
-        return
-
-    success = await _ble_send(
+    await async_deliver_image(
         hass,
         entry_id,
-        lambda args: send_image(
-            args[0],
-            args[1],
-            args[2],
-            args[3],
-            image,
-            threshold=threshold,
-            invert=invert,
-        ),
-        operation="write",
+        image,
+        png_bytes,
+        threshold=threshold,
+        invert=invert,
+        dry_run=dry_run,
     )
-    if success:
-        runtime["image_coordinator"].async_set_updated_data(png_bytes)
-
-
-def _parse_rgb(value: str | None) -> tuple[int, int, int] | None:
-    """Parse a hex/named color into an RGB tuple, or None."""
-    if not value:
-        return None
-    try:
-        rgb = ImageColor.getrgb(value if str(value).startswith("#") else f"#{value}")
-    except ValueError:
-        try:
-            rgb = ImageColor.getrgb(str(value))
-        except ValueError:
-            return None
-    return (rgb[0], rgb[1], rgb[2])
 
 
 async def _send_text_to_device(
@@ -492,22 +487,7 @@ async def _send_text_to_device(
     if device is None:
         raise HomeAssistantError("Device metadata is not ready yet")
 
-    driver = runtime.get("driver")
-    raw_color = service.data.get("color")
-    # Full-color drivers take a true RGB color; CoolLED snaps to its palette.
-    if driver is not None and getattr(driver, "driver_id", "") == "ipixel_color":
-        text_color = _parse_rgb(raw_color) or (255, 255, 255)
-    else:
-        text_color = resolve_text_color(raw_color, device.color_type)
-
-    options: dict[str, Any] = {}
-    for key in ("animation", "speed", "rainbow", "save_slot"):
-        if service.data.get(key) is not None:
-            options[key] = int(service.data[key])
-    if (bg := _parse_rgb(service.data.get("bg_color"))) is not None:
-        options["bg_color"] = bg
-    if service.data.get("font"):
-        options["font_path"] = service.data["font"]
+    text_color, options = text_send_args(runtime.get("driver"), device, service.data)
 
     await _ble_send(
         hass,

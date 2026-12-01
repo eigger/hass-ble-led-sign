@@ -6,6 +6,8 @@ from imagespec import RenderContext, RenderError, render
 
 from .drivers.coolled.colors import get_palette
 
+DEFAULT_FONT = "Galmuri14.ttf"
+
 
 def map_weather_icon(icon: str) -> str:
     if icon.startswith("weather-"):
@@ -62,18 +64,17 @@ def _make_context(hass, *, default_font, palette):
     )
 
 
-def render_image(entity_id, device, service, hass):
-    color_type = device.color_type
-
-    # Deduplicate palette colors while preserving order
+def render_palette(color_type):
+    """The sign's palette as RGBA tuples (duplicates dropped, order kept)."""
     palette = []
     for val in get_palette(color_type).values():
         if val not in palette:
             palette.append(val)
+    return palette
 
-    bg_name = service.data.get("background", "black")
-    payload = service.data.get("payload", "")
 
+def preprocess_payload(payload):
+    """Map weather icon values in place (the payload is a list of elements)."""
     # Preprocess icon values to support weather icon mapping
     if isinstance(payload, list):
         for element in payload:
@@ -84,6 +85,18 @@ def render_image(entity_id, device, service, hass):
             ):
                 element["value"] = map_weather_icon(str(element["value"]))
 
+
+def render_image(entity_id, device, service, hass):
+    color_type = device.color_type
+
+    # Deduplicate palette colors while preserving order
+    palette = render_palette(color_type)
+
+    bg_name = service.data.get("background", "black")
+    payload = service.data.get("payload", "")
+
+    preprocess_payload(payload)
+
     try:
         return render(
             payload=payload,
@@ -92,7 +105,7 @@ def render_image(entity_id, device, service, hass):
             rotate=int(service.data.get("rotate", 0)),
             rotate_mode="canvas",  # fixed resolution LED sign panel
             background=bg_name,
-            context=_make_context(hass, default_font="Galmuri14.ttf", palette=palette),
+            context=_make_context(hass, default_font=DEFAULT_FONT, palette=palette),
         )
     except RenderError as err:
         raise HomeAssistantError(str(err)) from err

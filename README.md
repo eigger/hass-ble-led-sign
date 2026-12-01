@@ -72,6 +72,23 @@ data:
       color: yellow
 ```
 
+## AI agents / MCP
+
+The integration offers an LLM API called **BLE LED Sign** to Assist and to the Home Assistant [MCP Server](https://www.home-assistant.io/integrations/mcp_server/), so an AI agent can see your signs and show something on them. It needs a Home Assistant release with the `llm` helper (the conversation integration); on releases without it the integration works as before and the tools are simply not offered. Enable the API in your Assist assistant's settings, or in the MCP Server's **Control** options.
+
+| Tool | What it does |
+| --- | --- |
+| `list_signs` | The loaded signs: name, `device_id`, address, driver, area, whether the sign is in Bluetooth range, canvas width x height, color mode and palette, how `text` behaves, last power and brightness, last error. |
+| `get_payload_guide` | The `imagespec` elements an agent may use, advice for tiny LED matrices (pixel fonts, colors) and the fonts available. |
+| `show_on_sign` | Show a `payload` (drawing elements, rendered at the sign's resolution and palette like `ble_led_sign.write`) or a short `text` (like `ble_led_sign.send_text`) on a sign. `dry_run` only renders and returns a scaled-up PNG preview. |
+
+Things to know:
+
+- **Administrators only.** The tools check the caller themselves, because the shared MCP endpoint is open to every user.
+- **Replaces, never consumes.** Showing something replaces what the sign shows; a sign keeps no history. Each sign accepts one write per 10 seconds (and one dry run per 3 seconds).
+- **Untrusted by design.** A payload an agent writes is rendered in a resource-limited child process: no local files, only public `https://` images or `data:` URLs, no `plot` (recorder history), bounded sizes. `text` takes at most 80 characters, a `color`, and on iPixel Color signs `speed` and `effect`.
+- **Nothing configures the sign.** Brightness, power, modes, `send_command`, `set_music`, `set_icon`, animations, JT files and image paths are not offered; use the normal actions or your automations for those.
+
 ## Important limitations
 
 - **One connection at a time.** Close or disconnect vendor apps such as CoolLED1248 or iPixel Color before connecting from Home Assistant.
