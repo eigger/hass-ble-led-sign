@@ -62,6 +62,7 @@ class IpixelColorDriver(BaseLedDriver):
     supports_text = True
     supports_image = True
     supports_animation = True
+    supports_text_effects = True
     # Not applicable to this family.
     supports_mode = False
     supports_icon = False

@@ -96,6 +96,8 @@ class BaseLedDriver(ABC):
     supports_icon: bool = True
     supports_music: bool = True
     supports_jt: bool = True
+    #: send_text honours ``animation`` / ``speed`` (the sign scrolls the text itself).
+    supports_text_effects: bool = False
     supports_flip: bool = False
     supports_clear: bool = False
     supports_countdown: bool = False

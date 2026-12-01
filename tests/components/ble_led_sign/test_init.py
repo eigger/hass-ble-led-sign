@@ -118,3 +118,37 @@ async def test_file_services_reject_non_admin(
             blocking=True,
             context=Context(user_id=hass_read_only_user.id),
         )
+
+
+async def test_signs_work_when_the_llm_helper_cannot_be_imported(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    transport,
+    advertisement,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Older releases need the conversation integration's hassil for the llm helper:
+    without it the AI tools are skipped and everything else still loads."""
+    import importlib
+    from unittest.mock import patch
+
+    real_import = importlib.import_module
+
+    def import_module(name, *args, **kwargs):
+        if name == "custom_components.ble_led_sign.llm_api":
+            raise ImportError("No module named 'hassil'")
+        return real_import(name, *args, **kwargs)
+
+    with patch("importlib.import_module", import_module):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    for service_name in SERVICE_NAMES:
+        assert hass.services.has_service(DOMAIN, service_name)
+    assert "AI agent tools are unavailable" in caplog.text
+    try:
+        from homeassistant.helpers import llm
+    except ImportError:  # the very release this test is about
+        return
+    assert DOMAIN not in {api.id for api in llm.async_get_apis(hass)}

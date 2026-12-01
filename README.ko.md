@@ -72,6 +72,23 @@ data:
       color: yellow
 ```
 
+## AI 에이전트 / MCP
+
+이 통합구성요소는 Assist와 Home Assistant [MCP 서버](https://www.home-assistant.io/integrations/mcp_server/)에 **BLE LED Sign**이라는 LLM API를 제공합니다. AI 에이전트가 전광판을 확인하고 내용을 표시할 수 있습니다. `llm` 헬퍼(conversation 통합구성요소)가 있는 Home Assistant 버전이 필요하며, 없는 버전에서는 기존과 똑같이 동작하고 도구만 제공되지 않습니다. Assist 어시스턴트 설정이나 MCP 서버의 **제어** 옵션에서 이 API를 켜세요.
+
+| 도구 | 설명 |
+| --- | --- |
+| `list_signs` | 로드된 전광판 목록: 이름, `device_id`, 주소, 드라이버, 영역, 블루투스 범위 내 여부, 캔버스 가로 x 세로, 색상 모드와 팔레트, `text` 동작 방식, 마지막 전원/밝기, 마지막 오류. |
+| `get_payload_guide` | 에이전트가 쓸 수 있는 `imagespec` 요소, 작은 LED 매트릭스용 조언(픽셀 폰트, 색상), 사용 가능한 폰트. |
+| `show_on_sign` | `payload`(전광판 해상도와 팔레트로 렌더링, `ble_led_sign.write`와 동일) 또는 짧은 `text`(`ble_led_sign.send_text`와 동일)를 표시합니다. `dry_run`은 렌더링만 하고 확대한 PNG 미리보기를 돌려줍니다. |
+
+알아둘 점:
+
+- **관리자 전용.** 공용 MCP 엔드포인트는 모든 사용자에게 열려 있으므로 도구가 직접 호출자를 확인합니다.
+- **대체할 뿐 소모되지 않습니다.** 표시하면 기존 내용이 교체됩니다. 전광판마다 10초에 한 번만 쓰기를 받습니다(드라이런은 3초에 한 번).
+- **신뢰하지 않는 입력 전제.** 에이전트가 쓴 payload는 자원이 제한된 자식 프로세스에서 렌더링됩니다. 로컬 파일 불가, 공개 `https://` 이미지와 `data:` URL만 허용, `plot`(레코더 기록) 불가, 크기 제한이 있습니다. `text`는 최대 80자와 `color`를 받고, iPixel Color 전광판에서는 `speed`와 `effect`도 받습니다.
+- **기기 설정은 바꾸지 않습니다.** 밝기, 전원, 모드, `send_command`, `set_music`, `set_icon`, 애니메이션, JT 파일, 이미지 경로는 제공되지 않습니다. 이런 작업은 일반 액션이나 자동화를 사용하세요.
+
 ## 중요 제한사항
 
 - **한 번에 한 기기만 연결됩니다.** Home Assistant에서 연결하기 전에 CoolLED1248, iPixel Color 등 제조사 앱을 종료하거나 연결을 해제하세요.
